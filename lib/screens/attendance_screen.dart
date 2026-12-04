@@ -9,6 +9,7 @@ class AttendanceScreen extends StatefulWidget {
   final List<Employee> employees;
   final List<AttendanceRecord> attendanceRecords;
   final Function(AttendanceRecord newRecord) onAddAttendance;
+  final Function(AttendanceRecord updatedRecord)? onUpdateAttendance;
 
   const AttendanceScreen({
     super.key,
@@ -16,7 +17,51 @@ class AttendanceScreen extends StatefulWidget {
     required this.employees,
     required this.attendanceRecords,
     required this.onAddAttendance,
+    this.onUpdateAttendance,
   });
+
+  /// Formats a [DateTime] into 12-hour `h:mm AM/PM` string.
+  static String formatTime12h(DateTime dt) {
+    final hour12 = dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
+    final period = dt.hour >= 12 ? 'PM' : 'AM';
+    return '$hour12:${dt.minute.toString().padLeft(2, '0')} $period';
+  }
+
+  /// Parses `h:mm AM/PM` on the calendar day of [baseDate].
+  static DateTime? parseTimeOnDate(DateTime baseDate, String timeStr) {
+    final match = RegExp(r'^(\d{1,2}):(\d{2})\s*(AM|PM)$', caseSensitive: false)
+        .firstMatch(timeStr.trim());
+    if (match == null) return null;
+    int hour = int.parse(match.group(1)!);
+    final minute = int.parse(match.group(2)!);
+    final period = match.group(3)!.toUpperCase();
+    if (period == 'PM' && hour != 12) hour += 12;
+    if (period == 'AM' && hour == 12) hour = 0;
+    return DateTime(baseDate.year, baseDate.month, baseDate.day, hour, minute);
+  }
+
+  /// Calculates worked hours between [checkInStr] on [startDate] and [checkOutStr] on [endDate],
+  /// supporting overnight shifts past midnight.
+  static double calculateWorkedHours(
+    DateTime startDate,
+    String checkInStr,
+    DateTime endDate,
+    String checkOutStr, {
+    int fallbackSeconds = 0,
+  }) {
+    final startDt = parseTimeOnDate(startDate, checkInStr);
+    var endDt = parseTimeOnDate(endDate, checkOutStr);
+    if (startDt != null && endDt != null) {
+      if (endDt.isBefore(startDt)) {
+        endDt = endDt.add(const Duration(days: 1));
+      }
+      final diffMinutes = endDt.difference(startDt).inMinutes;
+      if (diffMinutes > 0) {
+        return ((diffMinutes / 60.0) * 100).round() / 100.0;
+      }
+    }
+    return ((fallbackSeconds / 3600.0) * 100).round() / 100.0;
+  }
 
   @override
   State<AttendanceScreen> createState() => _AttendanceScreenState();
@@ -30,7 +75,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   Timer? _tickerTimer;
   int _secondsLogged = 0;
-  String _clockInTimeFormatted = '8:44 PM';
+  String _clockInTimeFormatted = '--:--';
+  String? _activeOpenRecordId;
 
   // Editable shift timing (local override — user can change from UI)
   late String _shiftTiming;
@@ -39,16 +85,64 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedMonth = DateTime(2026, 11, 1);
+    final now = DateTime.now();
+    _selectedMonth = DateTime(now.year, now.month, 1);
     _shiftTiming = widget.currentUser.shiftTiming;
     _shiftTarget = widget.currentUser.shiftTarget;
-    if (widget.currentUser.isAdmin) {
-      _adminSelectedEmployee = null; // null = View All, or select specific
-      _isClockedIn = true; // Admin shown as clocked in by default for dashboard
+    _adminSelectedEmployee = widget.currentUser.isAdmin ? null : widget.currentUser;
+    _syncSessionFromRecords();
+  }
+
+  @override
+  void didUpdateWidget(covariant AttendanceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.attendanceRecords != widget.attendanceRecords && !_isClockedIn) {
+      _syncSessionFromRecords();
+    }
+  }
+
+  bool _recordBelongsToCurrentUser(AttendanceRecord r) {
+    if (r.employeeId == widget.currentUser.id) return true;
+    final myName = widget.currentUser.name.trim().toLowerCase();
+    return myName.isNotEmpty && r.employeeName.trim().toLowerCase() == myName;
+  }
+
+  AttendanceRecord? _findActiveOpenSession() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+
+    for (final r in widget.attendanceRecords) {
+      if (!_recordBelongsToCurrentUser(r)) continue;
+      if (r.status != AttendanceStatus.present) continue;
+      final hasCheckout = r.checkOutTime != null && r.checkOutTime!.trim().isNotEmpty;
+      if (hasCheckout) continue;
+
+      final recDay = DateTime(r.date.year, r.date.month, r.date.day);
+      final isTodayOrOvernight = recDay == today || (recDay == yesterday && now.hour < 6);
+      if (isTodayOrOvernight) return r;
+    }
+    return null;
+  }
+
+  void _syncSessionFromRecords() {
+    final openRec = _findActiveOpenSession();
+    if (openRec != null) {
+      _activeOpenRecordId = openRec.id;
+      _isClockedIn = true;
+      _clockInTimeFormatted = openRec.checkInTime;
+      final startDt = AttendanceScreen.parseTimeOnDate(openRec.date, openRec.checkInTime);
+      if (startDt != null) {
+        final diff = DateTime.now().difference(startDt).inSeconds;
+        _secondsLogged = diff > 0 ? diff : 0;
+      }
       _startTimer();
     } else {
-      _adminSelectedEmployee = widget.currentUser;
-      _isClockedIn = false; // Team member starts fresh — must tap Clock In
+      _tickerTimer?.cancel();
+      _activeOpenRecordId = null;
+      _isClockedIn = false;
+      _secondsLogged = 0;
+      _clockInTimeFormatted = '--:--';
     }
   }
 
@@ -214,20 +308,75 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }
   }
 
+  AttendanceRecord? _findTodayRecordForCurrentUser(DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    for (final r in widget.attendanceRecords) {
+      if (!_recordBelongsToCurrentUser(r)) continue;
+      final recDay = DateTime(r.date.year, r.date.month, r.date.day);
+      if (recDay == today) return r;
+    }
+    return null;
+  }
+
   void _toggleClockIn() {
-    setState(() {
-      _isClockedIn = !_isClockedIn;
-    });
-
     final now = DateTime.now();
-    final timeStr = "${now.hour > 12 ? now.hour - 12 : (now.hour == 0 ? 12 : now.hour)}:${now.minute.toString().padLeft(2, '0')} ${now.hour >= 12 ? 'PM' : 'AM'}";
+    final timeStr = AttendanceScreen.formatTime12h(now);
 
-    if (_isClockedIn) {
-      _clockInTimeFormatted = timeStr;
-      _startTimer();
+    if (!_isClockedIn) {
+      final existingOpen = _findActiveOpenSession();
+      if (existingOpen != null) {
+        setState(() {
+          _syncSessionFromRecords();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Resumed active shift from ${existingOpen.checkInTime}.'),
+            backgroundColor: CobaltTheme.statusSuccess,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      final todayExisting = _findTodayRecordForCurrentUser(now);
+      if (todayExisting != null && widget.onUpdateAttendance != null) {
+        final reopened = todayExisting.copyWith(
+          checkOutTime: null,
+          status: AttendanceStatus.present,
+          notes: 'Shift resumed (${widget.currentUser.shiftTiming})',
+        );
+        // Clear checkOutTime explicitly because copyWith(checkOutTime: null) preserves old value
+        final updatedOpen = AttendanceRecord(
+          id: reopened.id,
+          employeeId: reopened.employeeId,
+          employeeName: reopened.employeeName,
+          date: reopened.date,
+          checkInTime: reopened.checkInTime,
+          checkOutTime: null,
+          hours: reopened.hours,
+          status: AttendanceStatus.present,
+          notes: 'Shift resumed at $timeStr',
+        );
+        setState(() {
+          _activeOpenRecordId = updatedOpen.id;
+          _isClockedIn = true;
+          _clockInTimeFormatted = updatedOpen.checkInTime;
+          _secondsLogged = 0;
+        });
+        _startTimer();
+        widget.onUpdateAttendance!(updatedOpen);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Shift resumed at $timeStr!'),
+            backgroundColor: CobaltTheme.statusSuccess,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
 
       final newRecord = AttendanceRecord(
-        id: 'att_${DateTime.now().millisecondsSinceEpoch}',
+        id: 'att_${now.millisecondsSinceEpoch}',
         employeeId: widget.currentUser.id,
         employeeName: widget.currentUser.name,
         date: DateTime(now.year, now.month, now.day),
@@ -237,6 +386,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         status: AttendanceStatus.present,
         notes: 'Shift Clocked In (${widget.currentUser.shiftTiming})',
       );
+
+      setState(() {
+        _activeOpenRecordId = newRecord.id;
+        _isClockedIn = true;
+        _clockInTimeFormatted = timeStr;
+        _secondsLogged = 0;
+      });
+      _startTimer();
+
       widget.onAddAttendance(newRecord);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -247,25 +405,55 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       );
     } else {
       _tickerTimer?.cancel();
-      final totalHours = (_secondsLogged / 3600.0);
-      final roundedHours = (totalHours * 100).round() / 100;
 
-      final checkoutRecord = AttendanceRecord(
-        id: 'att_${DateTime.now().millisecondsSinceEpoch}',
-        employeeId: widget.currentUser.id,
-        employeeName: widget.currentUser.name,
-        date: DateTime(now.year, now.month, now.day),
-        checkInTime: _clockInTimeFormatted,
-        checkOutTime: timeStr,
-        hours: roundedHours,
-        status: AttendanceStatus.present,
-        notes: 'Shift completed ($roundedHours hrs logged)',
+      AttendanceRecord? openRecord;
+      if (_activeOpenRecordId != null) {
+        for (final r in widget.attendanceRecords) {
+          if (r.id == _activeOpenRecordId) {
+            openRecord = r;
+            break;
+          }
+        }
+      }
+      openRecord ??= _findActiveOpenSession();
+
+      final startDate = openRecord?.date ?? DateTime(now.year, now.month, now.day);
+      final checkInStr = openRecord?.checkInTime ?? _clockInTimeFormatted;
+      final workedHours = AttendanceScreen.calculateWorkedHours(
+        startDate,
+        checkInStr,
+        now,
+        timeStr,
+        fallbackSeconds: _secondsLogged,
       );
-      widget.onAddAttendance(checkoutRecord);
+
+      final updatedRecord = AttendanceRecord(
+        id: openRecord?.id ?? 'att_${now.millisecondsSinceEpoch}',
+        employeeId: openRecord?.employeeId ?? widget.currentUser.id,
+        employeeName: openRecord?.employeeName ?? widget.currentUser.name,
+        date: startDate,
+        checkInTime: checkInStr,
+        checkOutTime: timeStr,
+        hours: workedHours,
+        status: AttendanceStatus.present,
+        notes: 'Shift completed ($workedHours hrs logged)',
+      );
+
+      setState(() {
+        _isClockedIn = false;
+        _activeOpenRecordId = null;
+        _secondsLogged = 0;
+      });
+
+      if (openRecord != null && widget.onUpdateAttendance != null) {
+        widget.onUpdateAttendance!(updatedRecord);
+      } else {
+        widget.onAddAttendance(updatedRecord);
+      }
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Clocked out successfully at $timeStr. Logged ${roundedHours}h today!'),
+          content: Text('Clocked out successfully at $timeStr. Logged ${workedHours}h today!'),
           backgroundColor: CobaltTheme.purplePrimary,
           behavior: SnackBarBehavior.floating,
         ),
@@ -657,7 +845,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 },
               ),
               Text(
-                'November 2026',
+                '${_getFullMonthName(_selectedMonth.month)} ${_selectedMonth.year}',
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -914,20 +1102,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                           rec.employeeName,
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: CobaltTheme.ink),
                         ),
-                        if (widget.currentUser.isAdmin) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: CobaltTheme.paper2,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              rec.employeeId,
-                              style: const TextStyle(fontSize: 9, color: CobaltTheme.muted, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -968,6 +1142,24 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   String _getMonthName(int month) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return months[month - 1];
+  }
+
+  String _getFullMonthName(int month) {
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
     return months[month - 1];
   }
 }

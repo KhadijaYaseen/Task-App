@@ -1,7 +1,7 @@
 # Khawaja Labs — Task-App User & Administrator Guide
 
 > **Author:** Mobile Engineering Team (Khawaja Labs)  
-> **Target Audience:** Tech Lead (Saleem), Project Managers, and Engineering Team Members (Khadija Yaseen, Hamza Khan, Zain Ahmed)  
+> **Target Audience:** Tech Lead (Saleem), Project Managers, and Engineering Team Members (Khadija Yaseen, Zubair Ahmed, Hamza Khan, Zain Ahmed)  
 > **App Version:** `1.2.0`  
 
 ---
@@ -35,10 +35,11 @@ The application features role-based access control (RBAC). Pre-configured accoun
 * **Permissions:** Full administrative control, team registration, all-roster attendance audit, deliverable creation and deletion.
 
 ### 🚀 Team Member Accounts
-* **Engineer 1:** Khadija Yaseen (`khadijayaseen36@gmail.com`) — *Mobile Engineer*
-* **Engineer 2:** Hamza Khan (`hamza@khawajalabs.com`) — *UI/UX Designer*
-* **Engineer 3:** Zain Ahmed (`zain@khawajalabs.com`) — *Backend Developer*
-* **Default Password:** `password123`
+* **Engineer 1:** Khadija Yaseen (`khadijayaseen36@gmail.com`) — *Mobile Engineer (Intern)*
+* **Engineer 2:** Zubair Ahmed (`zubair@khawajalabs.com`) — *QA / Software Engineer*
+* **Engineer 3:** Hamza Khan (`hamza@khawajalabs.com`) — *UI/UX Designer*
+* **Engineer 4:** Zain Ahmed (`zain@khawajalabs.com`) — *Backend Developer*
+* **Default Password:** `password123` *(Team members must verify their password on sign-in)*
 * **Permissions:** Personal task execution, personal attendance tracking, directory browsing.
 
 ---
@@ -58,13 +59,13 @@ The application features role-based access control (RBAC). Pre-configured accoun
 1. Tap the **Team Directory** icon (`👥`) in the top navigation bar.
 2. Tap the **`+ Add Member`** button.
 3. Fill in the employee registration form:
-   * **Full Name** (e.g. `Hamza Khan`)
+   * **Full Name** (e.g. `Farhan Akhtar`)
    * **Designation / Role** (e.g. `UI/UX Designer`)
-   * **Company Email** (e.g. `hamza@khawajalabs.com`)
-   * **Initial Password** (default: `password123`)
-   * Checkbox: **Grant Tech Lead Privileges** (Leave unchecked for standard engineers).
-4. Tap **`✓ Save & Register Employee`**.
-5. **Instant Gmail Dispatch:** A prompt appears asking if you want to dispatch login credentials. Tap **`Send via Gmail`** — the app automatically opens your native Gmail client with a pre-filled welcome email containing login credentials, app links, and security instructions.
+   * **Company Email** (e.g. `member@khawajalabs.com`)
+   * **Initial Password** (must be at least 8 characters and include both letters and numbers)
+   * Checkbox: **Grant Tech Lead / Admin Privileges** (Leave unchecked for standard engineers).
+4. Tap **`Save & Prepare Onboarding Email`**.
+5. **Onboarding Email Draft Ready:** A preview modal appears with **`Open in Gmail App`**, **`Copy Text`**, and **`Done`** buttons. For security, the initial password is masked in the preview and omitted in plain text from the email draft—share the initial password separately over a secure channel.
 
 ---
 
@@ -107,9 +108,10 @@ The application features role-based access control (RBAC). Pre-configured accoun
 ### 4.1 Logging in as a Team Member
 1. Open Task-App.
 2. Select the **Team Member** tab.
-3. Tap your user card (e.g. **Khadija Yaseen**).
-4. Tap **`Continue as Khadija Yaseen`** (or enter your password `password123` if prompted).
-5. The dashboard opens configured to your personalized workspace.
+3. Tap your profile card (e.g. **Khadija Yaseen**).
+4. Enter your account **Password** in the password field below the profile list.
+5. Tap **`Continue as Khadija Yaseen`**.
+6. The dashboard opens configured to your personalized workspace (defaulting to **My Tasks** for privacy).
 
 ---
 
@@ -151,7 +153,7 @@ If your working hours or shift schedule change (e.g., from `8:00 PM – 12:00 AM
 ### 4.5 Confidentiality & Attendance History Calendar
 * **Strict Privacy Rule:** Your attendance data is strictly confidential. Only you and Tech Lead Saleem can view your records. The app displays:
   > *"Confidential: Attendance is strictly private between you & Tech Lead (Saleem)."*
-* **Calendar View:** The November 2026 calendar displays color-coded badges:
+* **Calendar View:** The monthly attendance calendar opens on the current month and lets you switch months using the `<` and `>` arrows, displaying color-coded badges:
   * **`P` (Green):** Verified present day with recorded hours.
   * **`L` (Amber):** Approved leave or scheduled Sunday rest day.
 * **Date Inspector:** Tap any calendar day to inspect check-in/out stamps and task remarks for that date.

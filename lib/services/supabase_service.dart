@@ -254,10 +254,15 @@ class SupabaseService {
     if (!isConfigured) return record;
     try {
       final uri = Uri.parse('$baseUrl/attendance_records');
-      final res = await http.post(uri, headers: _headers, body: jsonEncode(record.toJson()));
+      final upsertHeaders = Map<String, String>.from(_headers)
+        ..['Prefer'] = 'resolution=merge-duplicates,return=representation';
+      final res = await http.post(uri, headers: upsertHeaders, body: jsonEncode(record.toJson()));
       if (res.statusCode == 201 || res.statusCode == 200) {
         final List<dynamic> list = jsonDecode(res.body);
         if (list.isNotEmpty) return AttendanceRecord.fromJson(list.first as Map<String, dynamic>);
+      }
+      if (res.statusCode == 409) {
+        return await updateAttendanceRecord(record);
       }
       return record;
     } catch (_) {

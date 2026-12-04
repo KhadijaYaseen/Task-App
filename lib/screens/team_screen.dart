@@ -229,13 +229,21 @@ class _TeamScreenState extends State<TeamScreen> {
     );
   }
 
+  static bool isStrongPassword(String password) {
+    if (password.length < 8) return false;
+    final hasLetter = RegExp(r'[A-Za-z]').hasMatch(password);
+    final hasDigit = RegExp(r'[0-9]').hasMatch(password);
+    return hasLetter && hasDigit;
+  }
+
   void _showAddMemberModal(BuildContext context) {
     final nameController = TextEditingController();
     final roleController = TextEditingController();
     final emailController = TextEditingController();
     final passwordController = TextEditingController(text: 'Welcome@2026');
-    bool obscurePassword = false;
+    bool obscurePassword = true;
     bool makeAdmin = false;
+    String? formError;
 
     showModalBottomSheet(
       context: context,
@@ -378,50 +386,85 @@ class _TeamScreenState extends State<TeamScreen> {
                         ),
                       ],
                     ),
+                    if (formError != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(CobaltTheme.radiusInput),
+                          border: Border.all(color: const Color(0xFFFCA5A5)),
+                        ),
+                        child: Text(
+                          formError!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFFB91C1C),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 18),
                     SizedBox(
                       width: double.infinity,
                       child: CobaltKey(
-                        label: 'Save & Dispatch Welcome Email',
+                        label: 'Save & Prepare Onboarding Email',
                         icon: Icons.mark_email_read_outlined,
                         variant: CobaltKeyVariant.primary,
                         onPressed: () {
                           final name = nameController.text.trim();
                           final role = roleController.text.trim();
                           final email = emailController.text.trim();
-                          final rawPass = passwordController.text.trim().isNotEmpty
-                              ? passwordController.text.trim()
-                              : 'Welcome@2026';
+                          final rawPass = passwordController.text.trim();
 
-                          if (name.isNotEmpty && role.isNotEmpty) {
-                            // Generate initials
-                            final parts = name.split(' ');
-                            String initials = parts.isNotEmpty
-                                ? parts.map((p) => p.isNotEmpty ? p[0].toUpperCase() : '').take(2).join()
-                                : 'EM';
-                            if (initials.isEmpty) initials = 'EM';
-
-                            final newEmp = Employee(
-                              id: 'emp_${DateTime.now().millisecondsSinceEpoch}',
-                              name: name,
-                              role: role,
-                              initials: initials,
-                              email: email.isNotEmpty ? email : null,
-                              password: rawPass,
-                              isAdmin: makeAdmin,
-                            );
-
-                            setState(() {
-                              _teamList.add(newEmp);
+                          if (name.isEmpty || role.isEmpty) {
+                            setModalState(() {
+                              formError = 'Please enter both Full Name and Role.';
                             });
-                            widget.onAddEmployee(newEmp);
-                            Navigator.pop(ctx);
-                            _showWelcomeEmailModal(
-                              context,
-                              employee: newEmp,
-                              initialPassword: rawPass,
-                            );
+                            return;
                           }
+                          if (email.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+                            setModalState(() {
+                              formError = 'Please enter a valid email address.';
+                            });
+                            return;
+                          }
+                          if (!isStrongPassword(rawPass)) {
+                            setModalState(() {
+                              formError = 'Password must be at least 8 characters and include both letters and numbers.';
+                            });
+                            return;
+                          }
+
+                          // Generate initials
+                          final parts = name.split(' ');
+                          String initials = parts.isNotEmpty
+                              ? parts.map((p) => p.isNotEmpty ? p[0].toUpperCase() : '').take(2).join()
+                              : 'EM';
+                          if (initials.isEmpty) initials = 'EM';
+
+                          final newEmp = Employee(
+                            id: 'emp_${DateTime.now().millisecondsSinceEpoch}',
+                            name: name,
+                            role: role,
+                            initials: initials,
+                            email: email.isNotEmpty ? email : null,
+                            password: rawPass,
+                            isAdmin: makeAdmin,
+                          );
+
+                          setState(() {
+                            _teamList.add(newEmp);
+                          });
+                          widget.onAddEmployee(newEmp);
+                          Navigator.pop(ctx);
+                          _showWelcomeEmailModal(
+                            context,
+                            employee: newEmp,
+                            initialPassword: rawPass,
+                          );
                         },
                       ),
                     ),
@@ -445,16 +488,16 @@ Dear ${employee.name},
 
 Welcome to the Khawaja Labs team! You have been registered on the Company Task Manager.
 
-Your Login Credentials:
+Your Account Details:
 - Role: ${employee.role}
 - Login Email: ${employee.email ?? "Assigned in internal roster"}
-- Temporary Password: $initialPassword
+- Temporary Password: Provided separately by your Tech Lead for security.
 
-Please log in to the Task App using these credentials and keep them confidential.
+Please sign in to the Task App and update your password if needed.
 
 Best regards,
 Saleem (Software Architect & Tech Lead)
-Khawaja Labs (khawajaalabs@gmail.com)
+Khawaja Labs (khawajalabs@gmail.com)
 '''.trim();
 
     showModalBottomSheet(
@@ -475,19 +518,23 @@ Khawaja Labs (khawajaalabs@gmail.com)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.mark_email_read_outlined, size: 22, color: CobaltTheme.statusSuccess),
-                      SizedBox(width: 8),
-                      Text(
-                        'Welcome Email Dispatched',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: CobaltTheme.ink,
+                  const Expanded(
+                    child: Row(
+                      children: [
+                        Icon(Icons.mark_email_read_outlined, size: 22, color: CobaltTheme.statusSuccess),
+                        SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Onboarding Email Draft Ready',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: CobaltTheme.ink,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close, size: 20, color: CobaltTheme.muted),
@@ -497,7 +544,7 @@ Khawaja Labs (khawajaalabs@gmail.com)
               ),
               const SizedBox(height: 4),
               const Text(
-                'New team member credentials ready to share.',
+                'Member saved. Tap "Open in Gmail App" below to send the invite.',
                 style: TextStyle(fontSize: 12, color: CobaltTheme.muted),
               ),
               const SizedBox(height: 16),
@@ -528,7 +575,7 @@ Khawaja Labs (khawajaalabs@gmail.com)
                     const Row(
                       children: [
                         Text('From: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: CobaltTheme.ink2)),
-                        Text('khawajaalabs@gmail.com (Khawaja Labs)', style: TextStyle(fontSize: 12, color: CobaltTheme.muted)),
+                        Text('khawajalabs@gmail.com (Khawaja Labs)', style: TextStyle(fontSize: 12, color: CobaltTheme.muted)),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -548,7 +595,7 @@ Khawaja Labs (khawajaalabs@gmail.com)
                       'Hi ${employee.name},\n\nWelcome to Khawaja Labs! You have been onboarded to the team roster.\n\n'
                       '• Role: ${employee.role}\n'
                       '• Email: ${employee.email ?? "Registered"}\n'
-                      '• Initial Password: $initialPassword\n\n'
+                      '• Temporary Password: •••••••••• (Share privately)\n\n'
                       'You can now sign in to view and track your assigned deliverables.',
                       style: const TextStyle(fontSize: 12, color: CobaltTheme.ink2, height: 1.45),
                     ),
@@ -595,7 +642,7 @@ Khawaja Labs (khawajaalabs@gmail.com)
                         Clipboard.setData(ClipboardData(text: emailText));
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Onboarding email & password copied to clipboard!'),
+                            content: Text('Onboarding email draft copied to clipboard!'),
                             backgroundColor: CobaltTheme.ink,
                           ),
                         );

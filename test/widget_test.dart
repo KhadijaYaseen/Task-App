@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:task_app/main.dart';
 import 'package:task_app/models/employee.dart';
 import 'package:task_app/models/task_item.dart';
+import 'package:task_app/screens/attendance_screen.dart';
+import 'package:task_app/screens/team_screen.dart';
 import 'package:task_app/services/supabase_service.dart';
 
 void main() {
@@ -306,7 +308,7 @@ void main() {
     expect(find.text('Build Search Bar'), findsOneWidget);
   });
 
-  testWidgets('Attendance Tab renders Hero Clock In card, Calendar, and Attendance Ledger for Admin', (WidgetTester tester) async {
+  testWidgets('Attendance Tab renders Hero Clock In card, dynamic Calendar, and single-session Clock In/Out without emp_1 ID', (WidgetTester tester) async {
     await tester.pumpWidget(const TaskApp());
 
     // Login as Admin
@@ -323,22 +325,142 @@ void main() {
     expect(find.text('Tech Lead Attendance Controls'), findsOneWidget);
     expect(find.text('All Roster'), findsOneWidget);
 
-    // Verify Hero Clock In / Punch Card (Image 2 style)
+    // Verify Hero Clock In / Punch Card starts OFFLINE when no open session exists
     expect(find.text('HOURS LOGGED TODAY'), findsOneWidget);
-    expect(find.text('CLOCKED IN'), findsOneWidget);
-    expect(find.text('Clock Out'), findsOneWidget);
+    expect(find.text('OFFLINE'), findsOneWidget);
+    expect(find.text('Clock In'), findsOneWidget);
     expect(find.text('CLOCK IN'), findsOneWidget);
     expect(find.text('SHIFT TARGET'), findsOneWidget);
     expect(find.text('OVERTIME'), findsOneWidget);
 
-    // Verify Monthly Calendar (Image 1 style)
-    expect(find.text('November 2026'), findsOneWidget);
+    // BUG-07: Internal database IDs (emp_1, emp_2) should NOT be exposed
+    expect(find.text('emp_1'), findsNothing);
 
-    // Test Clock In / Clock Out toggle
+    // BUG-01: Calendar shows current month dynamically and updates when arrows tapped
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    final now = DateTime.now();
+    final currentHeader = '${monthNames[now.month - 1]} ${now.year}';
+    final prevDate = DateTime(now.year, now.month - 1, 1);
+    final prevHeader = '${monthNames[prevDate.month - 1]} ${prevDate.year}';
+
+    expect(find.text(currentHeader), findsOneWidget);
+    await tester.ensureVisible(find.byIcon(Icons.chevron_left_rounded));
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text(prevHeader), findsOneWidget);
+    await tester.ensureVisible(find.byIcon(Icons.chevron_right_rounded));
+    await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text(currentHeader), findsOneWidget);
+
+    // BUG-03: Clock In creates 1 session, Clock Out updates it in place (no duplicate records)
+    await tester.ensureVisible(find.textContaining('Attendance Records ('));
+    final initialCountMatch = RegExp(r'Attendance Records \((\d+)\)').firstMatch(
+      (tester.widget(find.textContaining('Attendance Records (')) as Text).data!,
+    );
+    final initialCount = int.parse(initialCountMatch!.group(1)!);
+
+    await tester.ensureVisible(find.text('Clock In'));
+    await tester.tap(find.text('Clock In'));
+    await tester.pumpAndSettle();
+    expect(find.text('CLOCKED IN'), findsOneWidget);
+    expect(find.text('Clock Out'), findsOneWidget);
+    expect(find.text('Attendance Records (${initialCount + 1})'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Clock Out'));
     await tester.tap(find.text('Clock Out'));
     await tester.pumpAndSettle();
     expect(find.text('OFFLINE'), findsOneWidget);
     expect(find.text('Clock In'), findsOneWidget);
+    // Count stays initialCount + 1 (updated in-place, not duplicated!)
+    expect(find.text('Attendance Records (${initialCount + 1})'), findsOneWidget);
+  });
+
+  test('BUG-02: calculateWorkedHours computes multi-hour and overnight shifts accurately', () {
+    final day = DateTime(2026, 12, 2);
+    expect(
+      AttendanceScreen.calculateWorkedHours(day, '8:44 PM', day, '11:32 PM'),
+      2.8,
+    );
+    expect(
+      AttendanceScreen.calculateWorkedHours(day, '9:00 PM', day, '1:00 AM'),
+      4.0,
+    );
+  });
+
+  testWidgets('BUG-04/05/06: Onboarding rejects weak password, masks plaintext password, fixes title and sender email', (WidgetTester tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: TeamScreen(
+        currentUser: Employee.saleem,
+        employees: Employee.initialEmployees,
+        onAddEmployee: (_) {},
+      ),
+    ));
+
+    await tester.tap(find.text('+ Add Member'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextField, 'Full Name'), 'Afraz Ahmad');
+    await tester.enterText(find.widgetWithText(TextField, 'Role'), 'QA Intern');
+    await tester.enterText(find.widgetWithText(TextField, 'Member Email'), 'afraz@example.com');
+    await tester.enterText(find.widgetWithText(TextField, 'Initial Password (Set by Admin)'), '12345677');
+
+    await tester.ensureVisible(find.text('Save & Prepare Onboarding Email'));
+    await tester.tap(find.text('Save & Prepare Onboarding Email'));
+    await tester.pumpAndSettle();
+
+    // Weak numeric password rejected
+    expect(find.textContaining('at least 8 characters and include both letters and numbers'), findsOneWidget);
+
+    // Enter strong password
+    await tester.enterText(find.widgetWithText(TextField, 'Initial Password (Set by Admin)'), 'SecurePass2026');
+    await tester.ensureVisible(find.text('Save & Prepare Onboarding Email'));
+    await tester.tap(find.text('Save & Prepare Onboarding Email'));
+    await tester.pumpAndSettle();
+
+    // BUG-05: Accurate title instead of 'Welcome Email Dispatched'
+    expect(find.text('Onboarding Email Draft Ready'), findsOneWidget);
+    expect(find.text('Welcome Email Dispatched'), findsNothing);
+
+    // BUG-06: Single-a company email spelling
+    expect(find.text('khawajalabs@gmail.com (Khawaja Labs)'), findsOneWidget);
+
+    // BUG-04: Password is NOT exposed in plain text in preview
+    expect(find.textContaining('SecurePass2026'), findsNothing);
+    expect(find.textContaining('••••••••••'), findsOneWidget);
+  });
+
+  testWidgets('BUG-08: Very long task titles truncate cleanly with ellipsis', (WidgetTester tester) async {
+    final longTitle = 'A' * 300;
+    final longTask = TaskItem(
+      id: 'long-1',
+      title: longTitle,
+      description: 'Detailed task description',
+      projectId: 'p1',
+      projectName: 'QA Project',
+      assignee: Employee.hamza,
+      status: TaskStatus.inProgress,
+      priority: TaskPriority.high,
+      dueDate: DateTime.now().add(const Duration(days: 2)),
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: DashboardScreen(
+        currentUser: Employee.saleem,
+        employees: Employee.initialEmployees,
+        tasks: [longTask],
+        onLogout: () {},
+        onAddEmployee: (_) {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final titleWidget = tester.widget<Text>(find.text(longTitle));
+    expect(titleWidget.maxLines, 3);
+    expect(titleWidget.overflow, TextOverflow.ellipsis);
   });
 
   testWidgets('Attendance Role Privacy Guard: Non-admin only sees own records and confidentiality notice', (WidgetTester tester) async {

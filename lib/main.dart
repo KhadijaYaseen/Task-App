@@ -50,7 +50,24 @@ class _TaskAppState extends State<TaskApp> {
             }
             for (var e in emps) {
               final key = (e.email ?? e.name).trim().toLowerCase();
-              empMap[key] = e;
+              final seeded = empMap[key];
+              if (seeded != null &&
+                  e.name.trim().toLowerCase() == e.name.trim() &&
+                  seeded.name.length > e.name.trim().length) {
+                empMap[key] = Employee(
+                  id: e.id,
+                  name: seeded.name,
+                  role: e.role.isNotEmpty ? e.role : seeded.role,
+                  initials: seeded.initials,
+                  email: e.email ?? seeded.email,
+                  password: e.password ?? seeded.password,
+                  isAdmin: e.isAdmin,
+                  shiftTiming: e.shiftTiming,
+                  shiftTarget: e.shiftTarget,
+                );
+              } else {
+                empMap[key] = e;
+              }
             }
             _employees.clear();
             _employees.addAll(empMap.values);
@@ -192,6 +209,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _handleAddAttendance(AttendanceRecord newRecord) async {
     setState(() {
+      _attendanceRecords.removeWhere((r) => r.id == newRecord.id);
       _attendanceRecords.insert(0, newRecord);
     });
     // Immediate persistent local save so record survives offline app restarts
@@ -204,6 +222,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     if (widget.onAddAttendance != null) {
       widget.onAddAttendance!(newRecord);
+    }
+  }
+
+  void _handleUpdateAttendance(AttendanceRecord updatedRecord) async {
+    setState(() {
+      final idx = _attendanceRecords.indexWhere((r) => r.id == updatedRecord.id);
+      if (idx != -1) {
+        _attendanceRecords[idx] = updatedRecord;
+      } else {
+        _attendanceRecords.insert(0, updatedRecord);
+      }
+    });
+    // Persist updated record locally & sync to Supabase
+    await LocalStorageService.instance.persistRecord(updatedRecord);
+    SupabaseService.instance.updateAttendanceRecord(updatedRecord).then((res) {
+      if (res != null) {
+        LocalStorageService.instance.syncPendingWithCloud();
+      }
+    });
+    if (widget.onAddAttendance != null) {
+      widget.onAddAttendance!(updatedRecord);
     }
   }
 
@@ -895,6 +934,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   employees: widget.employees,
                   attendanceRecords: _attendanceRecords,
                   onAddAttendance: _handleAddAttendance,
+                  onUpdateAttendance: _handleUpdateAttendance,
                 )
               : StatsScreen(
                   tasks: widget.tasks,
@@ -1498,13 +1538,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
               Expanded(
-                child: Text(
-                  task.title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: isDone ? CobaltTheme.muted : CobaltTheme.ink,
-                    decoration: isDone ? TextDecoration.lineThrough : null,
+                child: GestureDetector(
+                  onTap: task.title.length > 80 || task.description.isNotEmpty
+                      ? () => showDialog(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              backgroundColor: CobaltTheme.paper,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              title: Text(
+                                task.projectName,
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: CobaltTheme.purplePrimary),
+                              ),
+                              content: SingleChildScrollView(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SelectableText(
+                                      task.title,
+                                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: CobaltTheme.ink),
+                                    ),
+                                    if (task.description.trim().isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        task.description,
+                                        style: const TextStyle(fontSize: 12, color: CobaltTheme.ink2),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: const Text('Close'),
+                                ),
+                              ],
+                            ),
+                          )
+                      : null,
+                  child: Text(
+                    task.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: isDone ? CobaltTheme.muted : CobaltTheme.ink,
+                      decoration: isDone ? TextDecoration.lineThrough : null,
+                    ),
                   ),
                 ),
               ),
