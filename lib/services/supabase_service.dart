@@ -233,20 +233,18 @@ class SupabaseService {
 
   // --- ATTENDANCE CRUD (Supabase Sync with Graceful Local Fallback) ---
 
-  Future<List<AttendanceRecord>> fetchAttendanceRecords({List<Employee> employees = const []}) async {
-    if (!isConfigured) return AttendanceRecord.getSampleRecords(employees);
+  Future<List<AttendanceRecord>?> fetchAttendanceRecords({List<Employee> employees = const []}) async {
+    if (!isConfigured) return null;
     try {
       final uri = Uri.parse('$baseUrl/attendance_records?select=*&order=date.desc');
       final res = await http.get(uri, headers: _headers);
       if (res.statusCode == 200) {
         final List<dynamic> list = jsonDecode(res.body);
-        if (list.isNotEmpty) {
-          return list.map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>)).toList();
-        }
+        return list.map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>)).toList();
       }
-      return AttendanceRecord.getSampleRecords(employees);
+      return null;
     } catch (_) {
-      return AttendanceRecord.getSampleRecords(employees);
+      return null;
     }
   }
 
@@ -260,13 +258,14 @@ class SupabaseService {
       if (res.statusCode == 201 || res.statusCode == 200) {
         final List<dynamic> list = jsonDecode(res.body);
         if (list.isNotEmpty) return AttendanceRecord.fromJson(list.first as Map<String, dynamic>);
+        return record;
       }
       if (res.statusCode == 409) {
         return await updateAttendanceRecord(record);
       }
-      return record;
+      return null;
     } catch (_) {
-      return record;
+      return null;
     }
   }
 
@@ -275,13 +274,16 @@ class SupabaseService {
     try {
       final uri = Uri.parse('$baseUrl/attendance_records?id=eq.${record.id}');
       final res = await http.patch(uri, headers: _headers, body: jsonEncode(record.toJson()));
-      if (res.statusCode == 200) {
-        final List<dynamic> list = jsonDecode(res.body);
-        if (list.isNotEmpty) return AttendanceRecord.fromJson(list.first as Map<String, dynamic>);
+      if (res.statusCode == 200 || res.statusCode == 204) {
+        if (res.body.trim().isNotEmpty) {
+          final List<dynamic> list = jsonDecode(res.body);
+          if (list.isNotEmpty) return AttendanceRecord.fromJson(list.first as Map<String, dynamic>);
+        }
+        return record;
       }
-      return record;
+      return null;
     } catch (_) {
-      return record;
+      return null;
     }
   }
 }

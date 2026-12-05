@@ -181,8 +181,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _loadLocalAndCloudAttendance() async {
     // 1. Instantly load offline-persisted records from local disk (resilient to force-stop/restarts)
+    List<AttendanceRecord> localRecords = [];
     try {
-      final localRecords = await LocalStorageService.instance.loadAttendanceRecords();
+      localRecords = await LocalStorageService.instance.loadAttendanceRecords();
       if (localRecords.isNotEmpty && mounted) {
         setState(() {
           _attendanceRecords = localRecords;
@@ -195,14 +196,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
       await LocalStorageService.instance.syncPendingWithCloud();
     } catch (_) {}
 
-    // 3. Fetch latest from Supabase if online
+    // 3. Fetch latest from Supabase ONLY when online; merge any still-pending offline edits on top
     try {
-      final cloudRecords = await SupabaseService.instance.fetchAttendanceRecords();
-      if (cloudRecords.isNotEmpty && mounted) {
+      final cloudRecords = await SupabaseService.instance.fetchAttendanceRecords(
+        employees: widget.employees,
+      );
+      if (cloudRecords != null && cloudRecords.isNotEmpty && mounted) {
+        final pending = await LocalStorageService.instance.loadPendingSyncRecords();
+        final merged = List<AttendanceRecord>.from(cloudRecords);
+        for (final p in pending.reversed) {
+          merged.removeWhere((r) => r.id == p.id);
+          merged.insert(0, p);
+        }
         setState(() {
-          _attendanceRecords = cloudRecords;
+          _attendanceRecords = merged;
         });
-        await LocalStorageService.instance.saveAttendanceRecords(cloudRecords);
+        await LocalStorageService.instance.saveAttendanceRecords(merged);
       }
     } catch (_) {}
   }

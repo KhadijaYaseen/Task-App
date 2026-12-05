@@ -39,6 +39,44 @@ class LocalStorageService {
 
   File get _attendanceFile => File('${_directory.path}/attendance_records.json');
   File get _pendingSyncFile => File('${_directory.path}/pending_attendance_sync.json');
+  File get _shiftSettingsFile => File('${_directory.path}/shift_settings.json');
+
+  /// Saves per-employee edited shift timing & target hours to persistent disk.
+  Future<void> saveShiftSettings(String employeeId, String timing, String target) async {
+    try {
+      Map<String, dynamic> map = {};
+      if (await _shiftSettingsFile.exists()) {
+        final raw = await _shiftSettingsFile.readAsString();
+        if (raw.trim().isNotEmpty) {
+          map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        }
+      }
+      map[employeeId] = {'timing': timing, 'target': target};
+      await _shiftSettingsFile.writeAsString(jsonEncode(map), flush: true);
+    } catch (e) {
+      debugPrint('LocalStorageService saveShiftSettings error: $e');
+    }
+  }
+
+  /// Loads persisted shift timing & target hours for [employeeId], or null if unset.
+  Future<Map<String, String>?> loadShiftSettings(String employeeId) async {
+    try {
+      if (!await _shiftSettingsFile.exists()) return null;
+      final raw = await _shiftSettingsFile.readAsString();
+      if (raw.trim().isEmpty) return null;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final entry = map[employeeId];
+      if (entry is Map) {
+        return {
+          'timing': entry['timing']?.toString() ?? '',
+          'target': entry['target']?.toString() ?? '',
+        };
+      }
+    } catch (e) {
+      debugPrint('LocalStorageService loadShiftSettings error: $e');
+    }
+    return null;
+  }
 
   /// Saves full attendance records to persistent local disk.
   Future<void> saveAttendanceRecords(List<AttendanceRecord> records) async {

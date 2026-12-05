@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/attendance_record.dart';
 import '../models/employee.dart';
+import '../services/local_storage_service.dart';
 import '../theme/cobalt_theme.dart';
 
 class AttendanceScreen extends StatefulWidget {
@@ -91,6 +92,20 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     _shiftTarget = widget.currentUser.shiftTarget;
     _adminSelectedEmployee = widget.currentUser.isAdmin ? null : widget.currentUser;
     _syncSessionFromRecords();
+    _loadSavedShiftSettings();
+  }
+
+  Future<void> _loadSavedShiftSettings() async {
+    final saved = await LocalStorageService.instance.loadShiftSettings(widget.currentUser.id);
+    if (!mounted || saved == null) return;
+    final timing = saved['timing'] ?? '';
+    final target = saved['target'] ?? '';
+    if (timing.isNotEmpty && target.isNotEmpty) {
+      setState(() {
+        _shiftTiming = timing;
+        _shiftTarget = target;
+      });
+    }
   }
 
   @override
@@ -219,10 +234,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               final hrs = int.tryParse(targetCtrl.text.trim()) ?? 4;
               final mins = (hrs * 60 % 60).toString().padLeft(2, '0');
               if (start.isNotEmpty && end.isNotEmpty) {
+                final newTiming = '$start – $end';
+                final newTarget = '${hrs}h ${mins}m';
                 setState(() {
-                  _shiftTiming = '$start – $end';
-                  _shiftTarget = '${hrs}h ${mins}m';
+                  _shiftTiming = newTiming;
+                  _shiftTarget = newTarget;
                 });
+                LocalStorageService.instance.saveShiftSettings(
+                  widget.currentUser.id,
+                  newTiming,
+                  newTarget,
+                );
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
